@@ -1,1 +1,895 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>StudyLog - 毎日の勉強時間管理＆統計</title>
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- Google Fonts: Inter & Noto Sans JP -->
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Noto+Sans+JP:wght@400;500;700&display=swap" rel="stylesheet">
+  <!-- Chart.js for Statistics -->
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+  <!-- Lucide Icons -->
+  <script src="https://unpkg.com/lucide@latest"></script>
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Inter', 'Noto Sans JP', 'sans-serif'],
+          },
+          colors: {
+            brand: {
+              50: '#eef2ff',
+              100: '#e0e7ff',
+              500: '#6366f1',
+              600: '#4f46e5',
+              700: '#4338ca',
+            }
+          }
+        }
+      }
+    }
+  </script>
+  <style>
+    body {
+      background-color: #f8fafc;
+      color: #0f172a;
+    }
+    /* カスタムスクロールバー */
+    ::-webkit-scrollbar {
+      width: 6px;
+      height: 6px;
+    }
+    ::-webkit-scrollbar-track {
+      background: transparent;
+    }
+    ::-webkit-scrollbar-thumb {
+      background: #cbd5e1;
+      border-radius: 9999px;
+    }
+    ::-webkit-scrollbar-thumb:hover {
+      background: #94a3b8;
+    }
+  </style>
+</head>
+<body class="min-h-screen flex flex-col antialiased selection:bg-brand-100 selection:text-brand-700">
 
+  <!-- トースト通知（alertの代替） -->
+  <div id="toast-container" class="fixed bottom-4 right-4 z-50 flex flex-col gap-2 pointer-events-none"></div>
+
+  <!-- 削除確認モーダル（confirmの代替） -->
+  <div id="confirm-modal" class="fixed inset-0 z-50 hidden items-center justify-center bg-slate-900/50 backdrop-blur-sm p-4">
+    <div class="bg-white rounded-2xl shadow-xl max-w-sm w-full p-6 transform transition-all">
+      <div class="flex items-center gap-3 text-rose-600 mb-3">
+        <div class="p-2 bg-rose-50 rounded-xl">
+          <i data-lucide="alert-triangle" class="w-6 h-6"></i>
+        </div>
+        <h3 class="text-lg font-bold text-slate-900">記録の削除</h3>
+      </div>
+      <p class="text-sm text-slate-600 mb-6">この勉強記録を削除してもよろしいですか？この操作は取り消せません。</p>
+      <div class="flex justify-end gap-3">
+        <button id="cancel-delete-btn" class="px-4 py-2 text-sm font-medium text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-xl transition-colors">
+          キャンセル
+        </button>
+        <button id="confirm-delete-btn" class="px-4 py-2 text-sm font-medium text-white bg-rose-600 hover:bg-rose-700 rounded-xl transition-colors shadow-sm">
+          削除する
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ローディング画面 -->
+  <div id="loading-screen" class="fixed inset-0 z-40 flex flex-col items-center justify-center bg-slate-50">
+    <div class="w-12 h-12 border-4 border-brand-200 border-t-brand-600 rounded-full animate-spin mb-4"></div>
+    <p class="text-sm font-medium text-slate-600">データを読み込んでいます...</p>
+  </div>
+
+  <!-- ログイン画面 -->
+  <div id="login-screen" class="hidden flex-1 flex items-center justify-center p-4 bg-gradient-to-br from-indigo-50 via-white to-slate-100">
+    <div class="max-w-md w-full bg-white rounded-3xl shadow-xl border border-slate-100 p-8 sm:p-10 text-center">
+      <div class="w-16 h-16 bg-brand-600 text-white rounded-2xl flex items-center justify-center mx-auto mb-6 shadow-lg shadow-brand-500/30">
+        <i data-lucide="book-open-check" class="w-8 h-8"></i>
+      </div>
+      <h1 class="text-2xl sm:text-3xl font-bold text-slate-900 mb-2">StudyLog</h1>
+      <p class="text-sm text-slate-500 mb-8 leading-relaxed">
+        毎日の学習時間をスマートに記録・可視化。<br>
+        Googleアカウントでログインして、どこからでも学習データを管理しましょう。
+      </p>
+
+      <button id="google-login-btn" class="w-full flex items-center justify-center gap-3 bg-white hover:bg-slate-50 text-slate-700 font-semibold py-3.5 px-6 rounded-2xl border border-slate-300 shadow-sm hover:shadow transition-all active:scale-[0.99]">
+        <!-- Google SVG Logo -->
+        <svg class="w-5 h-5" viewBox="0 0 24 24">
+          <path fill="#4285F4" d="M23.745 12.27c0-.7-.06-1.4-.19-2.07H12v4.51h6.6c-.29 1.52-1.14 2.82-2.4 3.68v3.05h3.88c2.27-2.09 3.665-5.17 3.665-9.17z"/>
+          <path fill="#34A853" d="M12 24c3.24 0 5.95-1.08 7.93-2.91l-3.88-3.05c-1.08.72-2.45 1.16-4.05 1.16-3.12 0-5.77-2.11-6.72-4.96H1.29v3.14C3.26 21.3 7.31 24 12 24z"/>
+          <path fill="#FBBC05" d="M5.28 14.24c-.24-.72-.38-1.49-.38-2.24s.14-1.52.38-2.24V6.62H1.29C.47 8.24 0 10.06 0 12s.47 3.76 1.29 5.38l3.99-3.14z"/>
+          <path fill="#EA4335" d="M12 4.75c1.77 0 3.35.61 4.6 1.8l3.42-3.42C17.95 1.19 15.24 0 12 0 7.31 0 3.26 2.7 1.29 6.62l3.99 3.14c.95-2.85 3.6-4.96 6.72-4.96z"/>
+        </svg>
+        <span>Googleでログイン</span>
+      </button>
+
+      <div id="auth-error-help" class="hidden mt-6 p-4 bg-amber-50 border border-amber-200 rounded-xl text-left text-xs text-amber-800 space-y-1.5">
+        <p class="font-bold flex items-center gap-1.5">
+          <i data-lucide="info" class="w-4 h-4 shrink-0"></i>
+          <span>ログインできない場合の確認事項</span>
+        </p>
+        <p>Firebase Consoleの「Authentication ＞ 設定 ＞ 承認済みドメイン」に、現在アクセスしているドメイン（例: <code class="bg-amber-100 px-1 rounded">〇〇.github.io</code>）が追加されているか確認してください。</p>
+      </div>
+    </div>
+  </div>
+
+  <!-- メインダッシュボード画面 -->
+  <div id="app-screen" class="hidden flex-1 flex flex-col">
+    <!-- ヘッダー -->
+    <header class="bg-white border-b border-slate-200 sticky top-0 z-30">
+      <div class="max-w-6xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between">
+        <div class="flex items-center gap-2.5">
+          <div class="w-9 h-9 bg-brand-600 text-white rounded-xl flex items-center justify-center shadow-sm">
+            <i data-lucide="book-open-check" class="w-5 h-5"></i>
+          </div>
+          <span class="font-bold text-lg tracking-tight text-slate-900">StudyLog</span>
+        </div>
+
+        <div class="flex items-center gap-3 sm:gap-4">
+          <div class="flex items-center gap-2.5 bg-slate-50 py-1.5 px-3 rounded-full border border-slate-200/80">
+            <img id="user-avatar" src="" alt="User" class="w-6 h-6 rounded-full object-cover bg-brand-100" onerror="this.src='https://placehold.co/100x100/e0e7ff/4f46e5?text=U'">
+            <span id="user-name" class="text-xs sm:text-sm font-medium text-slate-700 max-w-[100px] sm:max-w-[160px] truncate">ユーザー</span>
+          </div>
+          <button id="logout-btn" title="ログアウト" class="p-2 text-slate-500 hover:text-rose-600 hover:bg-rose-50 rounded-xl transition-colors">
+            <i data-lucide="log-out" class="w-5 h-5"></i>
+          </button>
+        </div>
+      </div>
+    </header>
+
+    <!-- メインコンテンツ -->
+    <main class="flex-1 max-w-6xl w-full mx-auto px-4 sm:px-6 py-6 sm:py-8 space-y-6">
+      
+      <!-- サマリーカード (KPI) -->
+      <section class="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
+        <div class="bg-white p-4 sm:p-5 rounded-2xl border border-slate-200/80 shadow-sm">
+          <div class="flex items-center justify-between text-slate-500 mb-2">
+            <span class="text-xs sm:text-sm font-medium">今日の勉強時間</span>
+            <div class="p-2 bg-indigo-50 text-indigo-600 rounded-xl">
+              <i data-lucide="clock" class="w-4 h-4"></i>
+            </div>
+          </div>
+          <div class="flex items-baseline gap-1">
+            <span id="stat-today" class="text-2xl sm:text-3xl font-bold text-slate-900">0</span>
+            <span class="text-xs sm:text-sm text-slate-500 font-medium">時間</span>
+            <span id="stat-today-min" class="text-lg sm:text-xl font-bold text-slate-900 ml-1">0</span>
+            <span class="text-xs sm:text-sm text-slate-500 font-medium">分</span>
+          </div>
+        </div>
+
+        <div class="bg-white p-4 sm:p-5 rounded-2xl border border-slate-200/80 shadow-sm">
+          <div class="flex items-center justify-between text-slate-500 mb-2">
+            <span class="text-xs sm:text-sm font-medium">今週の合計</span>
+            <div class="p-2 bg-emerald-50 text-emerald-600 rounded-xl">
+              <i data-lucide="calendar-days" class="w-4 h-4"></i>
+            </div>
+          </div>
+          <div class="flex items-baseline gap-1">
+            <span id="stat-week" class="text-2xl sm:text-3xl font-bold text-slate-900">0.0</span>
+            <span class="text-xs sm:text-sm text-slate-500 font-medium">時間</span>
+          </div>
+        </div>
+
+        <div class="bg-white p-4 sm:p-5 rounded-2xl border border-slate-200/80 shadow-sm">
+          <div class="flex items-center justify-between text-slate-500 mb-2">
+            <span class="text-xs sm:text-sm font-medium">今月の合計</span>
+            <div class="p-2 bg-amber-50 text-amber-600 rounded-xl">
+              <i data-lucide="bar-chart-3" class="w-4 h-4"></i>
+            </div>
+          </div>
+          <div class="flex items-baseline gap-1">
+            <span id="stat-month" class="text-2xl sm:text-3xl font-bold text-slate-900">0.0</span>
+            <span class="text-xs sm:text-sm text-slate-500 font-medium">時間</span>
+          </div>
+        </div>
+
+        <div class="bg-white p-4 sm:p-5 rounded-2xl border border-slate-200/80 shadow-sm">
+          <div class="flex items-center justify-between text-slate-500 mb-2">
+            <span class="text-xs sm:text-sm font-medium">累計勉強時間</span>
+            <div class="p-2 bg-purple-50 text-purple-600 rounded-xl">
+              <i data-lucide="trophy" class="w-4 h-4"></i>
+            </div>
+          </div>
+          <div class="flex items-baseline gap-1">
+            <span id="stat-total" class="text-2xl sm:text-3xl font-bold text-slate-900">0.0</span>
+            <span class="text-xs sm:text-sm text-slate-500 font-medium">時間</span>
+          </div>
+        </div>
+      </section>
+
+      <!-- メイングリッド：左に記録フォーム＆タイマー、右にグラフ統計 -->
+      <div class="grid grid-cols-1 lg:grid-cols-12 gap-6">
+        
+        <!-- 左カラム：記録入力 & ストップウォッチ (5カラム) -->
+        <div class="lg:col-span-5 space-y-6">
+          
+          <!-- ストップウォッチカード -->
+          <div class="bg-gradient-to-br from-slate-900 to-slate-800 text-white p-6 rounded-2xl shadow-md">
+            <div class="flex items-center justify-between mb-4">
+              <span class="text-xs font-semibold uppercase tracking-wider text-indigo-300 flex items-center gap-1.5">
+                <span id="timer-indicator" class="w-2 h-2 rounded-full bg-slate-500"></span>
+                リアルタイム計測タイマー
+              </span>
+              <button id="timer-reset-btn" class="text-xs text-slate-400 hover:text-white transition-colors">リセット</button>
+            </div>
+            <div id="timer-display" class="text-4xl sm:text-5xl font-mono font-bold tracking-tight text-center my-4 tabular-nums">
+              00:00:00
+            </div>
+            <div class="grid grid-cols-2 gap-3 mt-5">
+              <button id="timer-toggle-btn" class="flex items-center justify-center gap-2 py-2.5 px-4 bg-brand-600 hover:bg-brand-500 text-white font-semibold rounded-xl transition-all shadow-sm">
+                <i data-lucide="play" class="w-4 h-4"></i>
+                <span>スタート</span>
+              </button>
+              <button id="timer-apply-btn" class="flex items-center justify-center gap-2 py-2.5 px-4 bg-slate-700 hover:bg-slate-600 text-slate-200 font-semibold rounded-xl transition-all">
+                <i data-lucide="arrow-down-to-line" class="w-4 h-4"></i>
+                <span>フォームへ反映</span>
+              </button>
+            </div>
+          </div>
+
+          <!-- 勉強記録入力フォーム -->
+          <div class="bg-white p-6 rounded-2xl border border-slate-200/80 shadow-sm">
+            <h2 class="text-base font-bold text-slate-900 mb-4 flex items-center gap-2">
+              <i data-lucide="plus-circle" class="w-5 h-5 text-brand-600"></i>
+              <span>勉強時間を記録する</span>
+            </h2>
+            <form id="study-form" class="space-y-4">
+              <div>
+                <label class="block text-xs font-semibold text-slate-600 mb-1.5">日付</label>
+                <input type="date" id="input-date" required class="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-brand-500 focus:bg-white transition-all">
+              </div>
+
+              <div>
+                <label class="block text-xs font-semibold text-slate-600 mb-1.5">科目・カテゴリ</label>
+                <div class="flex gap-2">
+                  <input type="text" id="input-subject" list="subject-presets" placeholder="例: プログラミング, 英語, 数学" required class="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-brand-500 focus:bg-white transition-all">
+                  <datalist id="subject-presets">
+                    <option value="プログラミング">
+                    <option value="英語">
+                    <option value="数学">
+                    <option value="資格試験">
+                    <option value="読書・インプット">
+                  </datalist>
+                </div>
+              </div>
+
+              <div>
+                <label class="block text-xs font-semibold text-slate-600 mb-1.5">勉強時間</label>
+                <div class="grid grid-cols-2 gap-3">
+                  <div class="relative">
+                    <input type="number" id="input-hours" min="0" max="24" value="1" required class="w-full pl-3.5 pr-12 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-brand-500 focus:bg-white transition-all">
+                    <span class="absolute right-3.5 top-2.5 text-xs font-medium text-slate-400">時間</span>
+                  </div>
+                  <div class="relative">
+                    <input type="number" id="input-minutes" min="0" max="59" value="0" required class="w-full pl-3.5 pr-10 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-brand-500 focus:bg-white transition-all">
+                    <span class="absolute right-3.5 top-2.5 text-xs font-medium text-slate-400">分</span>
+                  </div>
+                </div>
+              </div>
+
+              <div>
+                <label class="block text-xs font-semibold text-slate-600 mb-1.5">メモ（任意）</label>
+                <input type="text" id="input-memo" placeholder="学習内容や振り返りなど" class="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-brand-500 focus:bg-white transition-all">
+              </div>
+
+              <button type="submit" id="submit-btn" class="w-full py-3 px-4 bg-brand-600 hover:bg-brand-700 text-white font-semibold text-sm rounded-xl shadow-sm hover:shadow transition-all flex items-center justify-center gap-2">
+                <i data-lucide="check" class="w-4 h-4"></i>
+                <span>記録を保存する</span>
+              </button>
+            </form>
+          </div>
+        </div>
+
+        <!-- 右カラム：統計グラフ & 履歴一覧 (7カラム) -->
+        <div class="lg:col-span-7 space-y-6">
+          
+          <!-- 統計グラフカード -->
+          <div class="bg-white p-6 rounded-2xl border border-slate-200/80 shadow-sm">
+            <div class="flex flex-wrap items-center justify-between gap-2 mb-5">
+              <h2 class="text-base font-bold text-slate-900 flex items-center gap-2">
+                <i data-lucide="trending-up" class="w-5 h-5 text-brand-600"></i>
+                <span>学習統計</span>
+              </h2>
+              <div class="flex bg-slate-100 p-1 rounded-xl">
+                <button id="tab-daily" class="px-3 py-1.5 text-xs font-semibold rounded-lg bg-white text-slate-900 shadow-sm transition-all">直近14日間</button>
+                <button id="tab-subject" class="px-3 py-1.5 text-xs font-semibold rounded-lg text-slate-600 hover:text-slate-900 transition-all">科目別割合</button>
+              </div>
+            </div>
+
+            <!-- 棒グラフ（日別推移） -->
+            <div id="chart-daily-wrapper" class="relative h-64 w-full">
+              <canvas id="dailyChart"></canvas>
+            </div>
+
+            <!-- ドーナツグラフ（科目別内訳） -->
+            <div id="chart-subject-wrapper" class="hidden relative h-64 w-full">
+              <canvas id="subjectChart"></canvas>
+            </div>
+          </div>
+
+          <!-- 最近の学習履歴 -->
+          <div class="bg-white p-6 rounded-2xl border border-slate-200/80 shadow-sm">
+            <div class="flex items-center justify-between mb-4">
+              <h2 class="text-base font-bold text-slate-900 flex items-center gap-2">
+                <i data-lucide="history" class="w-5 h-5 text-brand-600"></i>
+                <span>学習履歴</span>
+              </h2>
+              <span id="record-count" class="text-xs font-medium text-slate-500 bg-slate-100 px-2.5 py-1 rounded-full">0件</span>
+            </div>
+
+            <div id="logs-list" class="space-y-3 max-h-[380px] overflow-y-auto pr-1">
+              <!-- JavaScriptで動的にリストを描画 -->
+              <div class="text-center py-10 text-slate-400 text-sm">
+                まだ記録がありません。左のフォームから最初の学習を記録しましょう！
+              </div>
+            </div>
+          </div>
+
+        </div>
+      </div>
+    </main>
+  </div>
+
+  <!-- Firebase SDK & アプリケーションロジック -->
+  <script type="module">
+    import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
+    import { 
+      getAuth, 
+      GoogleAuthProvider, 
+      signInWithPopup, 
+      signInWithCustomToken,
+      signOut, 
+      onAuthStateChanged 
+    } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
+    import { 
+      getFirestore, 
+      collection, 
+      addDoc, 
+      deleteDoc, 
+      doc, 
+      onSnapshot,
+      serverTimestamp 
+    } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
+
+    // ==========================================
+    // 1. Firebase 初期設定
+    // ==========================================
+    // ご提示いただいたFirebase設定（GitHub Pages公開用）
+    const userFirebaseConfig = {
+      apiKey: "AIzaSyBzL7fG9ClfQ5Xdgh2eBJLujNoMg96Ycpw",
+      authDomain: "apuri-67d27.firebaseapp.com",
+      projectId: "apuri-67d27",
+      storageBucket: "apuri-67d27.firebasestorage.app",
+      messagingSenderId: "334781158255",
+      appId: "1:334781158255:web:fdca6ee510193bbb87ce9a",
+      measurementId: "G-VCB9YLELH4"
+    };
+
+    // プレビュー環境用変数があればそちらを優先し、なければユーザー設定を使用
+    const firebaseConfig = typeof __firebase_config !== 'undefined' 
+      ? JSON.parse(__firebase_config) 
+      : userFirebaseConfig;
+    
+    const appId = typeof __app_id !== 'undefined' ? __app_id : 'study-log-app';
+
+    const app = initializeApp(firebaseConfig);
+    const auth = getAuth(app);
+    const db = getFirestore(app);
+    const googleProvider = new GoogleAuthProvider();
+
+    // ==========================================
+    // 2. 状態管理変数
+    // ==========================================
+    let currentUser = null;
+    let unsubscribeLogs = null;
+    let studyLogs = [];
+    let deleteTargetId = null;
+
+    // グラフインスタンス
+    let dailyChartInstance = null;
+    let subjectChartInstance = null;
+
+    // タイマー状態
+    let timerInterval = null;
+    let elapsedSeconds = 0;
+    let isTimerRunning = false;
+
+    // ==========================================
+    // 3. UIヘルパー関数（トースト通知・日付処理）
+    // ==========================================
+    function showToast(message, type = 'success') {
+      const container = document.getElementById('toast-container');
+      const toast = document.createElement('div');
+      const bgClass = type === 'error' ? 'bg-rose-600' : 'bg-slate-900';
+      toast.className = `${bgClass} text-white text-xs sm:text-sm font-medium px-4 py-3 rounded-xl shadow-lg flex items-center gap-2 transform transition-all duration-300 translate-y-2 opacity-0`;
+      toast.innerHTML = `<span>${message}</span>`;
+      container.appendChild(toast);
+
+      requestAnimationFrame(() => {
+        toast.classList.remove('translate-y-2', 'opacity-0');
+      });
+
+      setTimeout(() => {
+        toast.classList.add('opacity-0', 'translate-y-2');
+        setTimeout(() => toast.remove(), 300);
+      }, 3000);
+    }
+
+    // 今日の日付を YYYY-MM-DD 形式で取得（ローカルタイム基準）
+    function getTodayString() {
+      const now = new Date();
+      const y = now.getFullYear();
+      const m = String(now.getMonth() + 1).padStart(2, '0');
+      const d = String(now.getDate()).padStart(2, '0');
+      return `${y}-${m}-${d}`;
+    }
+
+    // 初期日付セット
+    document.getElementById('input-date').value = getTodayString();
+    lucide.createIcons();
+
+    // ==========================================
+    // 4. 認証フロー (Googleログイン / ログアウト)
+    // ==========================================
+    const loadingScreen = document.getElementById('loading-screen');
+    const loginScreen = document.getElementById('login-screen');
+    const appScreen = document.getElementById('app-screen');
+    const authErrorHelp = document.getElementById('auth-error-help');
+
+    // カスタムトークン環境での自動サインイン対応
+    async function initAuth() {
+      try {
+        if (typeof __initial_auth_token !== 'undefined' && __initial_auth_token) {
+          await signInWithCustomToken(auth, __initial_auth_token);
+        }
+      } catch (e) {
+        console.warn("Custom token sign-in skipped:", e);
+      }
+    }
+    initAuth();
+
+    onAuthStateChanged(auth, (user) => {
+      loadingScreen.classList.add('hidden');
+      if (user) {
+        currentUser = user;
+        loginScreen.classList.add('hidden');
+        appScreen.classList.remove('hidden');
+
+        // ユーザー情報表示
+        document.getElementById('user-name').textContent = user.displayName || user.email || 'ゲストユーザー';
+        if (user.photoURL) {
+          document.getElementById('user-avatar').src = user.photoURL;
+        }
+
+        // Firestoreのリアルタイム購読開始
+        subscribeToStudyLogs(user.uid);
+      } else {
+        currentUser = null;
+        if (unsubscribeLogs) {
+          unsubscribeLogs();
+          unsubscribeLogs = null;
+        }
+        appScreen.classList.add('hidden');
+        loginScreen.classList.remove('hidden');
+      }
+    });
+
+    // Googleログインボタン
+    document.getElementById('google-login-btn').addEventListener('click', async () => {
+      try {
+        authErrorHelp.classList.add('hidden');
+        await signInWithPopup(auth, googleProvider);
+        showToast('ログインしました');
+      } catch (error) {
+        console.error('Login Error:', error);
+        authErrorHelp.classList.remove('hidden');
+        showToast('ログインに失敗しました: ' + error.message, 'error');
+      }
+    });
+
+    // ログアウトボタン
+    document.getElementById('logout-btn').addEventListener('click', async () => {
+      try {
+        await signOut(auth);
+        showToast('ログアウトしました');
+      } catch (error) {
+        showToast('ログアウトエラーが発生しました', 'error');
+      }
+    });
+
+    // ==========================================
+    // 5. Firestore データ操作 (保存・取得・削除)
+    // ==========================================
+    function subscribeToStudyLogs(userId) {
+      if (!userId) return;
+      // 厳格なパス構造: /artifacts/{appId}/users/{userId}/study_logs
+      const logsRef = collection(db, 'artifacts', appId, 'users', userId, 'study_logs');
+
+      unsubscribeLogs = onSnapshot(logsRef, (snapshot) => {
+        const logs = [];
+        snapshot.forEach((docSnap) => {
+          logs.push({ id: docSnap.id, ...docSnap.data() });
+        });
+
+        // メモリ上で日付降順（新しい順）にソート
+        logs.sort((a, b) => {
+          if (a.date !== b.date) {
+            return b.date.localeCompare(a.date);
+          }
+          return (b.createdAtMs || 0) - (a.createdAtMs || 0);
+        });
+
+        studyLogs = logs;
+        updateDashboard();
+      }, (error) => {
+        console.error('Firestore Error:', error);
+        showToast('データの取得に失敗しました。権限設定を確認してください。', 'error');
+      });
+    }
+
+    // フォーム送信（新規記録追加）
+    document.getElementById('study-form').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      if (!currentUser) return;
+
+      const date = document.getElementById('input-date').value;
+      const subject = document.getElementById('input-subject').value.trim();
+      const hours = parseInt(document.getElementById('input-hours').value, 10) || 0;
+      const minutes = parseInt(document.getElementById('input-minutes').value, 10) || 0;
+      const memo = document.getElementById('input-memo').value.trim();
+
+      const totalMinutes = hours * 60 + minutes;
+      if (totalMinutes <= 0) {
+        showToast('1分以上の勉強時間を入力してください', 'error');
+        return;
+      }
+
+      const submitBtn = document.getElementById('submit-btn');
+      submitBtn.disabled = true;
+      submitBtn.classList.add('opacity-70');
+
+      try {
+        const logsRef = collection(db, 'artifacts', appId, 'users', currentUser.uid, 'study_logs');
+        await addDoc(logsRef, {
+          date,
+          subject,
+          durationMinutes: totalMinutes,
+          memo,
+          createdAt: serverTimestamp(),
+          createdAtMs: Date.now()
+        });
+
+        showToast('勉強記録を保存しました！');
+        document.getElementById('input-memo').value = '';
+      } catch (error) {
+        console.error('Add Error:', error);
+        showToast('保存に失敗しました: ' + error.message, 'error');
+      } finally {
+        submitBtn.disabled = false;
+        submitBtn.classList.remove('opacity-70');
+      }
+    });
+
+    // 削除モーダル制御
+    const confirmModal = document.getElementById('confirm-modal');
+    window.openDeleteModal = (id) => {
+      deleteTargetId = id;
+      confirmModal.classList.remove('hidden');
+      confirmModal.classList.add('flex');
+    };
+
+    document.getElementById('cancel-delete-btn').addEventListener('click', () => {
+      deleteTargetId = null;
+      confirmModal.classList.add('hidden');
+      confirmModal.classList.remove('flex');
+    });
+
+    document.getElementById('confirm-delete-btn').addEventListener('click', async () => {
+      if (!currentUser || !deleteTargetId) return;
+      try {
+        const docRef = doc(db, 'artifacts', appId, 'users', currentUser.uid, 'study_logs', deleteTargetId);
+        await deleteDoc(docRef);
+        showToast('記録を削除しました');
+      } catch (error) {
+        console.error('Delete Error:', error);
+        showToast('削除に失敗しました', 'error');
+      } finally {
+        deleteTargetId = null;
+        confirmModal.classList.add('hidden');
+        confirmModal.classList.remove('flex');
+      }
+    });
+
+    // ==========================================
+    // 6. 統計計算 & グラフ描画 & 履歴レンダリング
+    // ==========================================
+    function updateDashboard() {
+      calculateKPIs();
+      renderLogsList();
+      renderCharts();
+    }
+
+    function calculateKPIs() {
+      const todayStr = getTodayString();
+      const now = new Date();
+      
+      // 今週の開始日（月曜日基準）
+      const dayOfWeek = now.getDay(); // 0(日) - 6(土)
+      const diffToMonday = dayOfWeek === 0 ? 6 : dayOfWeek - 1;
+      const monday = new Date(now.getFullYear(), now.getMonth(), now.getDate() - diffToMonday);
+      const mondayStr = `${monday.getFullYear()}-${String(monday.getMonth() + 1).padStart(2, '0')}-${String(monday.getDate()).padStart(2, '0')}`;
+
+      // 今月のプレフィックス (YYYY-MM)
+      const monthPrefix = todayStr.slice(0, 7);
+
+      let todayMins = 0;
+      let weekMins = 0;
+      let monthMins = 0;
+      let totalMins = 0;
+
+      studyLogs.forEach(log => {
+        const mins = Number(log.durationMinutes) || 0;
+        totalMins += mins;
+        if (log.date === todayStr) todayMins += mins;
+        if (log.date >= mondayStr && log.date <= todayStr) weekMins += mins;
+        if (log.date.startsWith(monthPrefix)) monthMins += mins;
+      });
+
+      document.getElementById('stat-today').textContent = Math.floor(todayMins / 60);
+      document.getElementById('stat-today-min').textContent = todayMins % 60;
+      document.getElementById('stat-week').textContent = (weekMins / 60).toFixed(1);
+      document.getElementById('stat-month').textContent = (monthMins / 60).toFixed(1);
+      document.getElementById('stat-total').textContent = (totalMins / 60).toFixed(1);
+    }
+
+    function renderLogsList() {
+      const listEl = document.getElementById('logs-list');
+      document.getElementById('record-count').textContent = `${studyLogs.length}件`;
+
+      if (studyLogs.length === 0) {
+        listEl.innerHTML = `
+          <div class="text-center py-10 text-slate-400 text-sm">
+            まだ記録がありません。左のフォームから最初の学習を記録しましょう！
+          </div>
+        `;
+        return;
+      }
+
+      listEl.innerHTML = studyLogs.map(log => {
+        const h = Math.floor(log.durationMinutes / 60);
+        const m = log.durationMinutes % 60;
+        const timeText = h > 0 ? `${h}時間${m > 0 ? ` ${m}分` : ''}` : `${m}分`;
+        const safeSubject = escapeHTML(log.subject);
+        const safeMemo = log.memo ? escapeHTML(log.memo) : '';
+
+        return `
+          <div class="flex items-center justify-between p-3.5 rounded-xl bg-slate-50 hover:bg-slate-100/80 border border-slate-200/60 transition-colors group">
+            <div class="min-w-0 flex-1 pr-3">
+              <div class="flex items-center gap-2 mb-1">
+                <span class="text-xs font-semibold text-slate-500">${escapeHTML(log.date)}</span>
+                <span class="px-2.5 py-0.5 text-xs font-bold bg-indigo-100 text-indigo-700 rounded-md truncate max-w-[160px]">
+                  ${safeSubject}
+                </span>
+              </div>
+              ${safeMemo ? `<p class="text-xs text-slate-600 truncate">${safeMemo}</p>` : ''}
+            </div>
+            <div class="flex items-center gap-3 shrink-0">
+              <span class="text-sm font-bold text-slate-800">${timeText}</span>
+              <button onclick="openDeleteModal('${log.id}')" title="削除" class="p-1.5 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg transition-colors">
+                <i data-lucide="trash-2" class="w-4 h-4"></i>
+              </button>
+            </div>
+          </div>
+        `;
+      }).join('');
+
+      lucide.createIcons();
+    }
+
+    function escapeHTML(str) {
+      return String(str)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#039;');
+    }
+
+    // グラフ描画（Chart.js）
+    function renderCharts() {
+      // 1. 直近14日間の日別データ作成
+      const labels = [];
+      const dataHours = [];
+      const now = new Date();
+
+      for (let i = 13; i >= 0; i--) {
+        const d = new Date(now.getFullYear(), now.getMonth(), now.getDate() - i);
+        const y = d.getFullYear();
+        const m = String(d.getMonth() + 1).padStart(2, '0');
+        const day = String(d.getDate()).padStart(2, '0');
+        const dateStr = `${y}-${m}-${day}`;
+        
+        labels.push(`${Number(m)}/${Number(day)}`);
+        
+        const dayTotalMins = studyLogs
+          .filter(log => log.date === dateStr)
+          .reduce((sum, log) => sum + (Number(log.durationMinutes) || 0), 0);
+        
+        dataHours.push(Number((dayTotalMins / 60).toFixed(2)));
+      }
+
+      const dailyCtx = document.getElementById('dailyChart').getContext('2d');
+      if (dailyChartInstance) dailyChartInstance.destroy();
+
+      dailyChartInstance = new Chart(dailyCtx, {
+        type: 'bar',
+        data: {
+          labels,
+          datasets: [{
+            label: '勉強時間 (時間)',
+            data: dataHours,
+            backgroundColor: '#6366f1',
+            hoverBackgroundColor: '#4f46e5',
+            borderRadius: 6,
+            barPercentage: 0.65
+          }]
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          plugins: {
+            legend: { display: false },
+            tooltip: {
+              callbacks: {
+                label: (ctx) => `${ctx.parsed.y} 時間`
+              }
+            }
+          },
+          scales: {
+            y: {
+              beginAtZero: true,
+              grid: { color: '#f1f5f9' },
+              ticks: { font: { size: 11 }, color: '#64748b' }
+            },
+            x: {
+              grid: { display: false },
+              ticks: { font: { size: 11 }, color: '#64748b' }
+            }
+          }
+        }
+      });
+
+      // 2. 科目別集計データ作成
+      const subjectMap = {};
+      studyLogs.forEach(log => {
+        const subj = log.subject || 'その他';
+        subjectMap[subj] = (subjectMap[subj] || 0) + (Number(log.durationMinutes) || 0);
+      });
+
+      const subjLabels = Object.keys(subjectMap);
+      const subjHours = subjLabels.map(k => Number((subjectMap[k] / 60).toFixed(2)));
+      const palette = ['#6366f1', '#10b981', '#f59e0b', '#ec4899', '#8b5cf6', '#06b6d4', '#f43f5e'];
+
+      const subjectCtx = document.getElementById('subjectChart').getContext('2d');
+      if (subjectChartInstance) subjectChartInstance.destroy();
+
+      subjectChartInstance = new Chart(subjectCtx, {
+        type: 'doughnut',
+        data: {
+          labels: subjLabels.length ? subjLabels : ['データなし'],
+          datasets: [{
+            data: subjHours.length ? subjHours : [1],
+            backgroundColor: subjHours.length ? palette : ['#e2e8f0'],
+            borderWidth: 2,
+            borderColor: '#ffffff'
+          }]
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          cutout: '65%',
+          plugins: {
+            legend: {
+              position: 'right',
+              labels: { boxWidth: 12, font: { size: 12 }, color: '#334155' }
+            },
+            tooltip: {
+              callbacks: {
+                label: (ctx) => subjHours.length ? ` ${ctx.label}: ${ctx.parsed} 時間` : ' 記録がありません'
+              }
+            }
+          }
+        }
+      });
+    }
+
+    // グラフタブ切り替え
+    const tabDaily = document.getElementById('tab-daily');
+    const tabSubject = document.getElementById('tab-subject');
+    const wrapDaily = document.getElementById('chart-daily-wrapper');
+    const wrapSubject = document.getElementById('chart-subject-wrapper');
+
+    tabDaily.addEventListener('click', () => {
+      tabDaily.className = 'px-3 py-1.5 text-xs font-semibold rounded-lg bg-white text-slate-900 shadow-sm transition-all';
+      tabSubject.className = 'px-3 py-1.5 text-xs font-semibold rounded-lg text-slate-600 hover:text-slate-900 transition-all';
+      wrapDaily.classList.remove('hidden');
+      wrapSubject.classList.add('hidden');
+    });
+
+    tabSubject.addEventListener('click', () => {
+      tabSubject.className = 'px-3 py-1.5 text-xs font-semibold rounded-lg bg-white text-slate-900 shadow-sm transition-all';
+      tabDaily.className = 'px-3 py-1.5 text-xs font-semibold rounded-lg text-slate-600 hover:text-slate-900 transition-all';
+      wrapSubject.classList.remove('hidden');
+      wrapDaily.classList.add('hidden');
+    });
+
+    // ==========================================
+    // 7. ストップウォッチ（タイマー）機能
+    // ==========================================
+    const timerDisplay = document.getElementById('timer-display');
+    const timerToggleBtn = document.getElementById('timer-toggle-btn');
+    const timerIndicator = document.getElementById('timer-indicator');
+
+    function updateTimerDisplay() {
+      const h = String(Math.floor(elapsedSeconds / 3600)).padStart(2, '0');
+      const m = String(Math.floor((elapsedSeconds % 3600) / 60)).padStart(2, '0');
+      const s = String(elapsedSeconds % 60).padStart(2, '0');
+      timerDisplay.textContent = `${h}:${m}:${s}`;
+    }
+
+    timerToggleBtn.addEventListener('click', () => {
+      if (isTimerRunning) {
+        clearInterval(timerInterval);
+        isTimerRunning = false;
+        timerToggleBtn.innerHTML = `<i data-lucide="play" class="w-4 h-4"></i><span>再開</span>`;
+        timerToggleBtn.classList.replace('bg-amber-600', 'bg-brand-600');
+        timerToggleBtn.classList.replace('hover:bg-amber-500', 'hover:bg-brand-500');
+        timerIndicator.classList.remove('bg-emerald-400', 'animate-ping');
+        timerIndicator.classList.add('bg-slate-500');
+      } else {
+        isTimerRunning = true;
+        timerInterval = setInterval(() => {
+          elapsedSeconds++;
+          updateTimerDisplay();
+        }, 1000);
+        timerToggleBtn.innerHTML = `<i data-lucide="pause" class="w-4 h-4"></i><span>一時停止</span>`;
+        timerToggleBtn.classList.replace('bg-brand-600', 'bg-amber-600');
+        timerToggleBtn.classList.replace('hover:bg-brand-500', 'hover:bg-amber-500');
+        timerIndicator.classList.remove('bg-slate-500');
+        timerIndicator.classList.add('bg-emerald-400', 'animate-ping');
+      }
+      lucide.createIcons();
+    });
+
+    document.getElementById('timer-reset-btn').addEventListener('click', () => {
+      clearInterval(timerInterval);
+      isTimerRunning = false;
+      elapsedSeconds = 0;
+      updateTimerDisplay();
+      timerToggleBtn.innerHTML = `<i data-lucide="play" class="w-4 h-4"></i><span>スタート</span>`;
+      timerToggleBtn.className = 'flex items-center justify-center gap-2 py-2.5 px-4 bg-brand-600 hover:bg-brand-500 text-white font-semibold rounded-xl transition-all shadow-sm';
+      timerIndicator.classList.remove('bg-emerald-400', 'animate-ping');
+      timerIndicator.classList.add('bg-slate-500');
+      lucide.createIcons();
+    });
+
+    document.getElementById('timer-apply-btn').addEventListener('click', () => {
+      if (elapsedSeconds < 60) {
+        showToast('1分以上計測してから反映してください', 'error');
+        return;
+      }
+      const totalMins = Math.round(elapsedSeconds / 60);
+      document.getElementById('input-hours').value = Math.floor(totalMins / 60);
+      document.getElementById('input-minutes').value = totalMins % 60;
+      document.getElementById('input-date').value = getTodayString();
+      showToast('計測時間をフォームに反映しました！');
+    });
+  </script>
+</body>
+</html>
